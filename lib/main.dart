@@ -9,9 +9,8 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  // Для роботи Firebase у фоновому ізоляті потрібна повторна ініціалізація
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  debugPrint("Обробка фонового повідомлення: ${message.messageId}");
+  debugPrint("bg message: ${message.messageId}");
 }
 
 void main() async {
@@ -21,15 +20,19 @@ void main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
-  FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+  FirebaseMessaging.onBackgroundMessage(
+    _firebaseMessagingBackgroundHandler,
+  );
 
   await PushNotificationService().init();
+
   await UserSession.init();
 
   await LiquidGlassWidgets.initialize();
 
   runApp(const QuixxApp());
 }
+
 
 const glassTheme = GlassThemeData(
   light: GlassThemeVariant(

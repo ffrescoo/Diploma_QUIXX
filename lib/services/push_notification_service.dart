@@ -7,43 +7,81 @@ class PushNotificationService {
   final FirebaseMessaging _fcm = FirebaseMessaging.instance;
 
   Future<void> init() async {
-    // 1. Запит дозволу (обов'язково для iOS, для Android 13+ теж бажано)
-    NotificationSettings settings = await _fcm.requestPermission(
-      alert: true,
-      badge: true,
-      sound: true,
-    );
+    try {
+      final settings = await _fcm.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
 
-    if (settings.authorizationStatus == AuthorizationStatus.authorized) {
-      debugPrint('Дозвіл на push-повідомлення отримано.');
+      debugPrint(
+        'Push permission: ${settings.authorizationStatus}',
+      );
 
-      // 2. Отримання токена пристрою
-      String? token = await _fcm.getToken();
-      if (token != null) {
-        await _saveTokenToDatabase(token);
+      if (settings.authorizationStatus !=
+          AuthorizationStatus.authorized &&
+          settings.authorizationStatus !=
+              AuthorizationStatus.provisional) {
+        debugPrint('Push permission not granted.');
+        return;
       }
 
-      // 3. Відстеження оновлення токена
-      _fcm.onTokenRefresh.listen(_saveTokenToDatabase);
+      debugPrint('Push permission granted.');
 
-      // 4. Обробка повідомлень у відкритому додатку (Foreground)
-      FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-        debugPrint('Отримано повідомлення (Foreground): ${message.notification?.title}');
-        // Тут можна додати логіку показу in-app сповіщення, наприклад, кастомний віджет
+      try {
+        final token = await _fcm.getToken();
+
+        if (token != null) {
+          debugPrint('FCM Token received: $token');
+          await _saveTokenToDatabase(token);
+        } else {
+          debugPrint('FCM token is null.');
+        }
+      } catch (e, stack) {
+        debugPrint('FCM TOKEN ERROR: $e');
+        debugPrintStack(stackTrace: stack);
+      }
+
+      _fcm.onTokenRefresh.listen(
+            (token) async {
+          debugPrint('FCM token refreshed.');
+          await _saveTokenToDatabase(token);
+        },
+        onError: (e) {
+          debugPrint('FCM refresh error: $e');
+        },
+      );
+
+      FirebaseMessaging.onMessage.listen((message) {
+        debugPrint(
+          'Foreground message: ${message.notification?.title}',
+        );
       });
+    } catch (e, stack) {
+      debugPrint('Push initialization error: $e');
+      debugPrintStack(stackTrace: stack);
     }
   }
 
   Future<void> _saveTokenToDatabase(String token) async {
-    // Зберігаємо токен у Firestore, щоб можна було надсилати повідомлення конкретному юзеру
-    final userId = FirebaseAuth.instance.currentUser?.uid;
-    if (userId != null) {
+    try {
+      final userId = FirebaseAuth.instance.currentUser?.uid;
+
+      if (userId == null) {
+        debugPrint('No logged-in user. Token not saved.');
+        return;
+      }
+
       await FirebaseFirestore.instance
           .collection('users')
           .doc(userId)
           .set({
-        'fcmTokens': FieldValue.arrayUnion([token])
+        'fcmTokens': FieldValue.arrayUnion([token]),
       }, SetOptions(merge: true));
+
+      debugPrint('FCM token saved to Firestore.');
+    } catch (e) {
+      debugPrint('Firestore token save error: $e');
     }
   }
 }
